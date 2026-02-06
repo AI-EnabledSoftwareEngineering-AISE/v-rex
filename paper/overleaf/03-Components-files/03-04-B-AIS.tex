@@ -1,0 +1,84 @@
+\subsection{B–AIS: Black‑Box Evaluation of Conceptual Coverage}
+\label{sec:bais}
+
+B–AIS (\textit{Black-box AI Specification Evaluation}) assesses whether trained AI perception models exhibit behavior consistent with partial, concept-level expectations derived from RE–AIS. Without accessing internal parameters, B–AIS treats the model as a black-box function and evaluates output conformance to lightweight semantic benchmarks. This approach applies across task modalities—classification, detection, captioning, and VQA—and is critical for verifying that enriched training (via SAGE) has led to operational understanding of safety-relevant variants.
+
+\begin{tcolorbox}[
+  breakable, enhanced,
+  colback=gray!2, colframe=black!25!gray,
+  colbacktitle=blue!10!white, coltitle=black,
+  title=\faLightbulb\ \textbf{Use Case: “Elderly Pedestrian~with~Walker”},
+  fonttitle=\bfseries\large,
+  boxrule=0.55pt, arc=3pt,
+  top=5pt, bottom=5pt, left=6pt, right=6pt,
+  sharp corners=south, before upper={\parindent0em},
+  width=\columnwidth
+]
+
+\textbf{Semantic Variant.}\
+\texttt{(pedestrian, uses, walker)} and \texttt{(pedestrian, ageGroup, elderly)} from RE–AIS.
+
+\textbf{Test Samples.}
+\begin{itemize}[nosep, leftmargin=1.4em]
+\item Image + label: \texttt{pedestrian}, \texttt{walker}
+\item Image + bbox + label: detection of an elderly pedestrian using a walker
+\item Image + caption: “An elderly pedestrian pushing a walker.”
+\item Image + QA: “What aid is used?” → “Walker”
+\end{itemize}
+
+\textbf{Evaluation.}
+\begin{itemize}[nosep, leftmargin=1.4em]
+\item Label match: $\checkmark$ if \texttt{pedestrian} is predicted
+\item Caption: $\times$ if “walker” is omitted
+\item Answer: $\checkmark$ if “walker” is returned
+\end{itemize}
+Failures ($\times$) indicate missing or partial conceptual coverage.
+\end{tcolorbox}
+
+\paragraph*{Conceptual Pipeline}
+
+B–AIS evaluates model behavior against a semantic benchmark:
+\begin{equation}
+\mathcal{B} = \{\, \langle x_i,\, r_i,\, v_i \rangle \,\}
+\label{eq:bais-benchmark}
+\end{equation}
+where each triple includes input \(x_i\) (image or image+text), expected output \(r_i\) (label, caption, answer), and concept variant \(v_i\) from RE–AIS. Benchmarks are constructed from RE–AIS and serve as partial, context-sensitive test cases.
+
+The evaluation proceeds in three phases:
+
+\textbf{(1) Execution.} Each sample \(x_i\) is passed through the model \(M\), yielding output \(y_i = M(x_i)\).
+
+\textbf{(2) Semantic Matching.} The output \(y_i\) is compared to \(r_i\) using task-specific matching criteria:
+(i) classification: class label match or ontology similarity \(\geq \tau\);
+(ii) detection: class match and bounding box IoU \(\geq \delta\);
+(iii) captioning: variant terms must appear or score high in embedding overlap;
+(iv) VQA: semantic equivalence via token match or entailment scoring.
+
+\textbf{(3) Scoring.} For each variant \(v_i\), B–AIS aggregates metrics including hit rate, mean semantic distance, and failure distribution. Variants with hit rate below a threshold \(\theta\) are flagged as underspecified or underlearned.
+
+The resulting gap report is used by W–AIS for introspective analysis and by VisCADE for expert-facing triage. B–AIS thus completes the RE–AIS → data → model loop by quantifying whether concept-level expectations manifest in observable model behavior.
+
+
+\paragraph*{Lifecycle Integration and Operational Role}
+B--AIS generates a structured variant-level gap report \(\mathcal{G} = \{\langle v_i, \textsf{hitRate}, \overline{d}, \textsf{failures} \rangle\}\), where each entry captures the model's behavioral alignment with RE--AIS-defined semantic expectations. This artifact encodes both quantitative metrics (e.g., hit rates, semantic distances) and qualitative failure types, indexed by specification variant \(v_i\). The report is propagated downstream to VisCADE for expert-facing visualization and semantic triage. Variants flagged with low conformance are additionally routed to W--AIS for introspective explanation analysis, enabling seamless transition from output behavior to attention alignment diagnostics.
+
+\paragraph*{Validation and Evolution}
+B–AIS evaluates model outputs using semantic benchmarks and aligns results with RE–AIS-defined expectations. The core measure is \emph{variant-level accuracy}, calculated as:
+\begin{equation}
+\mathrm{Acc}(v) = \frac{1}{|\mathcal{B}_v|} \sum_{i: v_i = v} m(y_i, r_i),
+\label{eq:bais-variant-acc}
+\end{equation}
+where \(\mathcal{B}_v\) is the set of test cases for variant \(v\), and \(m(\cdot)\) is a modality-specific matching function—e.g., top-1 hit for classification, mAP component for detection, CIDEr or BLEU for captioning, or entailment scoring for VQA.
+
+To assess overall model performance across variants, B–AIS computes a weighted accuracy:
+\begin{equation}
+\mathrm{Acc}_{\text{global}} = \sum_{v \in V} w_v \cdot \mathrm{Acc}(v),
+\qquad w_v = \frac{S_v E_v}{\sum_{v'} S_{v'} E_{v'}},
+\label{eq:bais-global-acc}
+\end{equation}
+where weights \(w_v\) reflect each variant’s risk profile based on its RE–AIS-assigned severity \(S_v\) and exposure \(E_v\). Variants with \(\mathrm{Acc}(v) < \theta\) (e.g., \(\theta = 0.8\)) are flagged for W–AIS to analyze attention consistency.
+
+When ground-truth references \(r_i\) are available, Equations~\eqref{eq:bais-variant-acc}–\eqref{eq:bais-global-acc} apply directly. If not, B–AIS supports weak supervision via (i) synthetic examples from SAGE, (ii) proxy attribute mappings (e.g., age or assistive device labels), or (iii) rapid annotation of a validation slice. All weak oracles must meet inter-annotator agreement (\(\kappa > 0.8\)) before use. Matching thresholds \((\tau, \delta, \theta)\) are calibrated on this slice and revalidated monthly; metrics are considered unstable if their variance exceeds 2\%, triggering retraining or rubric adjustment.
+
+Together, these checks ensure that B–AIS remains statistically robust and semantically grounded—even under partial, evolving specifications. By quantifying model behavior against RE–AIS-aligned benchmarks, B–AIS serves as a semantic checkpoint in the V-REX lifecycle. Its variant-level diagnostics are forwarded to W–AIS, which links RE–AIS concepts to model explainability signals—enabling analysis of whether attention and attribution patterns are meaningfully aligned with the specified semantic intent.
+

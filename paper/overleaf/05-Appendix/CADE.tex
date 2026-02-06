@@ -1,0 +1,124 @@
+\vspace{0.5em}
+\subsection{CADE Appendix}
+\label{appendix:cade}
+\subsubsection*{Step 0 — Benchmark Concept Definition}
+\label{appendix:cade-benchmark-definition}
+
+\textbf{Objective.} Define a benchmark set of concept labels to serve as semantic reference points for evaluating human-annotated datasets and open-vocabulary model predictions.
+
+\textbf{Input.} 
+\begin{itemize}[noitemsep]
+  \item Validated Subject--Predicate--Object (SPO) triples from RE–AIS
+  \item Hierarchical concept graph covering domain variants (e.g., pedestrian subtypes, contexts)
+\end{itemize}
+
+\textbf{Output.} A filtered and normalized set of concept labels, used to drive both annotation evaluation and CLIP-based inference.
+
+\paragraph*{1. Concept Extraction from SPO.}
+We extract unique concepts from the subject and object positions of SPO triples and normalize them via lowercasing and underscore-replacement. Redundancy is resolved using hierarchical relations:
+
+\begin{minted}[bgcolor=lightgray!10, frame=lines, breaklines, fontsize=\scriptsize]{python}
+concepts = sorted(set(subjects + objects))
+concept_labels = [c.lower().replace(" ", "_") for c in concepts]
+\end{minted}
+
+\paragraph*{2. Hierarchy-Aware Filtering.}
+Concepts that appear as generalizations (e.g., “person”) are retained only if they anchor more specific attributes in the hierarchy. All final labels are scoped for use in CLIP prompts (e.g., “a person with {concept}”).
+
+\vspace{0.5em}
+\subsubsection*{Step 1 — Annotation Evaluation via Benchmark Concepts}
+\label{appendix:cade-human-eval}
+
+\textbf{Overview.} Analyze the extent to which human annotations align with the benchmark concept set. For each label, we compute a basic empirical distribution of positives.
+
+\textbf{Input.} 
+\begin{itemize}[noitemsep]
+  \item MSP60K annotation matrix (binary: 0/1 per image per label)
+  \item Benchmark concept labels from Step 0
+\end{itemize}
+
+\textbf{Output.} A per-concept distribution:
+\begin{itemize}[noitemsep]
+  \item Total image count
+  \item Count and frequency of positive annotations
+\end{itemize}
+
+\paragraph*{Implementation.}
+We compute the frequency of positive samples for each concept present in the dataset header:
+
+\begin{minted}[bgcolor=lightgray!10, frame=lines, breaklines, fontsize=\scriptsize]{python}
+positive = int((df[label] == 1).sum())
+freq = float(positive) / len(df)
+\end{minted}
+
+Concepts with zero matches are flagged as semantically unrepresented in the dataset.
+
+\vspace{0.5em}
+\subsubsection*{Step 2 — CLIP-Based Semantic Scoring}
+\label{appendix:cade-clip}
+
+\textbf{Objective.} Use CLIP as an open-vocabulary oracle to assess soft alignment between benchmark concepts and image content.
+
+\textbf{Input.} 
+\begin{itemize}[noitemsep]
+  \item Benchmark concept labels
+  \item Raw pedestrian images (e.g., MSP60K)
+\end{itemize}
+
+\textbf{Output.} A list of cosine similarity scores between image and text prompt pairs, stored per concept.
+
+\paragraph*{Prompt Template.}
+Each CLIP prompt takes the form:
+\begin{quote}
+\texttt{“a person with \{concept\}”}
+\end{quote}
+
+\paragraph*{Execution Details.}
+All images are passed through the CLIP ViT-B/32 model (or EVA-CLIP variant), and each concept label is scored independently:
+
+\begin{minted}[bgcolor=lightgray!10, frame=lines, breaklines, fontsize=\scriptsize]{python}
+sim = torch.cosine_similarity(model.encode_image(image), model.encode_text(prompt)).item()
+\end{minted}
+
+Similarity scores are recorded per (image, concept) pair.
+
+\vspace{0.5em}
+\subsubsection*{Step 3 — Semantic Coverage Metric: \(\sigma_D(c)\)}
+\label{appendix:cade-coverage-metric}
+
+\textbf{Objective.} Measure concept-level representation in the dataset by comparing human annotations and CLIP detections.
+
+\textbf{Definition.} For concept \(c\), coverage is defined as:
+
+\begin{equation}
+\sigma_D(c) = \frac{\text{\# matches for concept } c}{\text{\# matches + \# missing instances for } c}
+\label{eq:cade-coverage}
+\end{equation}
+
+\textbf{Computation.}
+A threshold (e.g., 0.3) is applied to CLIP similarity scores to determine a match. The denominator accounts for total instances (annotated + unannotated) relevant to concept \(c\).
+
+\vspace{0.5em}
+\subsubsection*{Step 4 — Dataset Adequacy Score: \(\Sigma_D\)}
+\label{appendix:cade-adequacy}
+
+\textbf{Objective.} Summarize the dataset’s semantic completeness across all benchmark concepts.
+
+\begin{equation}
+\Sigma_D = \sum_{c \in C} w_c \cdot \sigma_D(c)
+\label{eq:cade-adequacy}
+\end{equation}
+
+\textbf{Interpretation.} A higher \(\Sigma_D\) indicates better overall concept coverage. Concept weights \(w_c\) are uniform by default, but can be adjusted based on risk, importance, or RE–AIS priority scores.
+
+\vspace{0.5em}
+\subsubsection*{Execution Summary and Outputs}
+\begin{itemize}[noitemsep]
+  \item \textbf{Total concepts evaluated:} \textasciitilde58 (from SPO + hierarchy)
+  \item \textbf{Images processed:} 60,122 (MSP60K)
+  \item \textbf{CLIP scores:} Stored per concept in JSON format
+  \item \textbf{Final metrics:} \(\sigma_D(c)\) per concept, aggregated \(\Sigma_D\)
+  \item \textbf{Audit Report:} CSV or JSON file listing underrepresented concepts for refinement
+\end{itemize}
+
+\textit{All code, SPO files, CLIP logs, similarity matrices, and evaluation scripts are included in supplementary materials.}

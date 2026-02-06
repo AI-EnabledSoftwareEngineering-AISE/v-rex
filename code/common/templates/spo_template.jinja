@@ -1,0 +1,17 @@
+A subject–predicate–object (SPO) triple expresses a basic fact in the form of:
+
+Subject: the entity performing an action  
+Predicate: the action or relation  
+Object: the entity being acted upon or related
+
+Below are some examples:
+
+{% for example in examples %}
+Sentence: {{ example.text }}
+Triples: {{ example.reply }}
+
+{% endfor %}
+
+Now extract SPO triples from the following sentence:  
+Sentence: {{ text }}  
+Triples:

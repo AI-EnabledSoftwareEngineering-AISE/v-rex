@@ -1,0 +1,267 @@
+\subsection{RE-AIS Appendix}
+\subsubsection*{Step 1 — Concept Expansion and Document Retrieval}
+\label{appendix:reais-doc-retrieval}
+
+\textbf{Objective.} Expand a socially grounded seed concept (e.g., \texttt{pedestrian}) into a semantically rich set of related terms and retrieve topically relevant paragraphs from a large corpus (e.g., Wikipedia).
+
+\textbf{Input.} A curated list of \textasciitilde400 seed and related terms derived from lexical graphs and domain-specific sources.
+
+\textbf{Output.} A deduplicated, filtered collection of \textasciitilde3,000 Wikipedia paragraphs relevant to the semantic space of the target concept.
+
+\paragraph*{1. Term Expansion.} Related terms are gathered from multiple sources:
+\begin{itemize}[noitemsep]
+  \item \textbf{Lexical graphs:} WordNet (synonyms, hyponyms), ConceptNet (\texttt{relatedTo}, \texttt{usedFor})
+  \item \textbf{Corpus collocates:} COCA collocates and domain glossaries (e.g., transportation, accessibility)
+  \item \textbf{Manual pruning:} Noisy or overly generic terms are filtered
+\end{itemize}
+
+\paragraph*{2. Composite Query Construction.} For each term, we construct a query by combining it with the anchor concept \texttt{pedestrian} (unless already embedded):
+
+\begin{minted}[bgcolor=lightgray!10, frame=lines, breaklines, fontsize=\scriptsize]{python}
+query = f"pedestrian {term}" if "pedestrian" not in term else term
+\end{minted}
+
+\paragraph*{3. Wikipedia Index Setup.}  
+\begin{itemize}[noitemsep]
+  \item The Wikipedia corpus is split into paragraph chunks (100–512 tokens)
+  \item Each chunk is embedded using \texttt{BAAI/bge-m3}
+  \item Embeddings are indexed using FAISS (FlatIP) for cosine similarity search
+\end{itemize}
+
+\paragraph*{4. Retrieval and Filtering.}  
+Each composite query is embedded and used to search the FAISS index:
+
+
+\begin{minted}[bgcolor=lightgray!10, frame=lines, breaklines, fontsize=\scriptsize]{python}
+query_emb = model.encode([query], normalize_embeddings=True)
+D, I = index.search(np.array(query_emb), top_k=25)
+\end{minted}
+
+Retrieved documents are:
+\begin{itemize}[noitemsep]
+  \item \textbf{Filtered} for valid length (100–1024 tokens)
+  \item \textbf{Deduplicated} using MD5 hashes of cleaned text
+\end{itemize}
+
+\paragraph*{5. Execution Summary.}
+\begin{itemize}[noitemsep]
+  \item \textbf{Queries:} 400 terms × 25 documents = \textasciitilde10,000 hits
+  \item \textbf{Final result:} \textasciitilde3,000 unique, filtered documents
+  \item \textbf{Saved as:} \texttt{retrieved\_context\_docs.json}
+\end{itemize}
+
+\textit{All code, tokenization settings, FAISS index files, and term lists are provided in the supplementary material.}
+
+
+
+
+
+
+
+
+
+\vspace{0.5em}
+\subsubsection*{Step 2 — Topic Modeling and Context Discovery}
+\label{appendix:reais-topic-modeling}
+
+\textbf{Overview.} This step clusters retrieved documents into semantically coherent topics that reveal recurring themes such as \texttt{night\_crossing}, \texttt{mobility\_aid\_navigation}, and \texttt{signal\_failure}. These clusters guide expert review, semantic coverage analysis, and RE feedback cycles.
+
+\textbf{Input.} \textasciitilde3,000 documents retrieved via FAISS queries over \textasciitilde400 seed and expanded terms.
+
+\textbf{Output.} \textasciitilde54 refined topic clusters with:
+\begin{itemize}[noitemsep, topsep=0pt]
+  \item unique topic IDs,
+  \item LLM-generated descriptive labels,
+  \item coherence and relevance scores,
+  \item triage decisions (\texttt{keep}, \texttt{split}, \texttt{merge}),
+  \item associated document indices.
+\end{itemize}
+
+\paragraph*{1. Clustering and Representation.}
+We use \texttt{BERTopic} with \texttt{bge-small-en} embeddings, UMAP for dimensionality reduction, and HDBSCAN for clustering. Each topic is represented via:
+\begin{itemize}[noitemsep]
+  \item KeyBERT-inspired keywords (class-based TF-IDF),
+  \item Maximal Marginal Relevance keywords (diversity-enhanced),
+  \item LLM-generated labels.
+\end{itemize}
+
+\paragraph*{2. LLM-Guided Affinity Matrix (Optional).}
+To inject topic hints, we generate a binary affinity matrix using an LLM prompt over sampled document pairs:
+\begin{minted}[bgcolor=lightgray!10, frame=lines, breaklines, fontsize=\scriptsize]{text}
+[INST] <<SYS>>
+You are an expert in semantics and clustering for safety-critical pedestrian systems.
+Assess whether these texts belong to the same topic.
+<</SYS>>
+
+Text 1: {doc_i}
+Text 2: {doc_j}
+
+Reply with one word: "yes" or "no"
+[/INST]
+\end{minted}
+
+We cluster the resulting graph with a threshold ≥ 0.7 to initialize topic hints.
+
+\paragraph*{3. LLM-Based Topic Evaluation.}
+We evaluate each topic using top-7 keywords and 3–5 MMR-sampled documents with the following full prompt:
+\begin{minted}[bgcolor=lightgray!10, frame=lines, breaklines, fontsize=\scriptsize]{text}
+[INST] <<SYS>>
+You are an expert in topic modeling and safety engineering.
+
+Your task:
+1. Evaluate the semantic coherence and domain relevance of this topic.
+2. Choose an action: "keep", "split", or "merge".
+3. Return only a valid JSON object — nothing else. Do not explain, do not write prose, do not wrap in Markdown.
+<</SYS>>
+
+Topic keywords: pedestrian, elderly, walker, street
+Examples:
+- Elderly pedestrians struggle with crossing at night.
+- Walkers are not supported in most intersections.
+- Urban curbs lack mobility-aid features.
+
+Only return:
+{
+  "coherence_score": 4,
+  "relevance_score": 5,
+  "action": "keep",
+  "comment": "clear mobility theme"
+}
+[/INST]
+\end{minted}
+
+\paragraph*{4. Refinement Actions.}
+\begin{itemize}[noitemsep]
+  \item \texttt{keep}: no action.
+  \item \texttt{split}: recluster with \texttt{KMeans(n=2)}.
+  \item \texttt{merge}: compute hashed merge key using sorted top keywords.
+\end{itemize}
+
+\paragraph*{5. Label Generation Prompt.}
+Final topic labels are produced using this LLM prompt:
+\begin{minted}[bgcolor=lightgray!10, frame=lines, breaklines, fontsize=\scriptsize]{text}
+[INST] <<SYS>>
+You are a helpful assistant that summarizes topics.
+<</SYS>>
+
+I have a topic with the following documents:
+- Many older adults struggle to cross wide streets.
+- Walkers are unsupported in urban areas.
+- Sidewalks often lack accessibility features.
+
+The topic is described by the keywords: 'elderly, walker, urban, curb'.
+
+Please generate a short, descriptive label for this topic.
+Only return the label — nothing else.
+[/INST]
+\end{minted}
+
+\paragraph*{6. Diversity Scoring.}
+We compute intra-topic cosine distance to assess semantic spread:
+\begin{itemize}[noitemsep]
+  \item Mean diversity score: 0.1563
+  \item Std dev: 0.0245
+\end{itemize}
+
+\paragraph*{7. Execution Summary.}
+\begin{itemize}[noitemsep]
+  \item Raw topics: 59 \quad Final topics: 54 (after LLM triage)
+  \item Affinity matrix: 500 LLM calls (\textasciitilde36 min runtime)
+  \item LLM evaluation runtime: \textasciitilde8.5 min
+  \item Labels generated for all topics; outputs saved to CSV
+\end{itemize}
+
+\textit{All scripts, prompts, JSON outputs, topic embeddings, and evaluation logs are available in the supplementary material.}
+
+
+
+
+
+
+\subsubsection*{Appendix: Step 3 — Semantic Structuring}
+\label{appendix:reais-spo-triples}
+
+\textbf{Objective.}
+This step extracts and evaluates Subject--Predicate--Object (SPO) triples from retrieved documents using an LLM-based graph transformer and semantic scorer. The goal is to surface contextual knowledge about pedestrian behavior, attributes, and surroundings. We conservatively retain all coherent triples, even if the predicate is generic (e.g., \texttt{has}), and only apply rewriting to incoherent triples.
+
+\paragraph*{1. Triple Extraction}
+We use \texttt{LangChain}'s \texttt{LLMGraphTransformer} with the \texttt{llama3:8b} model from ChatOllama. Retrieved documents from Step 1 are wrapped as LangChain \texttt{Document} objects and processed in batches. The model returns structured SPO triples from natural language text.
+
+\begin{minted}[bgcolor=gray!10, frame=lines, breaklines, fontsize=\scriptsize]{python}
+[INST]
+Text: Elderly pedestrians using walkers face difficulty crossing roads at night.
+Return: {
+  "head": "elderly pedestrian",
+  "head_type": "Person",
+  "relation": "HAS_MOBILITY_AID",
+  "tail": "walker",
+  "tail_type": "MobilityDevice"
+}
+[/INST]
+\end{minted}
+
+We processed 2,216 paragraphs and extracted 21,795 raw triples in total.
+
+\paragraph*{2. Triple Evaluation and Filtering}
+Each raw triple is passed to a second LLM prompt that scores it along three axes:
+
+\begin{itemize}[noitemsep]
+  \item \textbf{Coherence:} Is the triple logically meaningful in pedestrian-related contexts?
+  \item \textbf{Relevance:} How useful is it for modeling pedestrian scenarios? (1--5)
+  \item \textbf{Specificity:} How specific is the triple's expression? (1--5)
+\end{itemize}
+
+Triples with average score below 3.0 are discarded. Coherent triples with vague but acceptable predicates are retained as-is.
+
+\begin{minted}[bgcolor=gray!10, frame=lines, breaklines, fontsize=\scriptsize]{python}
+[INST]
+You are an expert in pedestrian safety and AI-based scene understanding.
+
+Evaluate the following semantic triple for its coherence and usefulness:
+
+Subject: pedestrian
+Predicate: has
+Object: walker
+
+Instructions:
+- Rate how coherent (logically valid and contextually meaningful) this triple is from 1 (bad) to 5 (excellent).
+- Rate how relevant this triple is to pedestrian modeling (1--5).
+- Rate how specific the triple is: does the predicate describe the relationship precisely? (1--5)
+
+Respond only in JSON:
+
+{
+  "coherence": 1--5,
+  "relevance": 1--5,
+  "specificity": 1--5
+}
+[/INST]
+\end{minted}
+
+\paragraph*{3. Predicate Rewriting (Only for Incoherent Triples)}
+If the triple is flagged as incoherent (e.g., \texttt{pedestrian IS\_A sidewalk}), we prompt the LLM to rewrite the relation with a domain-specific predicate:
+
+\begin{minted}[bgcolor=gray!10, frame=lines, breaklines, fontsize=\scriptsize]{python}
+[INST]
+The following triple is considered incoherent or unclear:
+
+Subject: pedestrian
+Predicate: has
+Object: walker
+
+Please rewrite this triple in a more semantically valid and contextually accurate way for modeling pedestrian scenarios. Output only the fixed triple in this format:
+
+(subject, predicate, object)
+[/INST]
+\end{minted}
+
+\paragraph*{4. Summary of Execution}
+\begin{itemize}[noitemsep]
+  \item \textbf{Input paragraphs:} 2,216 retrieved documents
+  \item \textbf{Raw triples extracted:} 21,795
+  \item \textbf{Validated and retained:} 12,643 (score \(\geq\) 3.0)
+  \item \textbf{Incoherent triples rewritten:} ~10--15\%
+  \item \textbf{Vague-but-coherent triples (e.g., \texttt{has}):} Retained as-is
+\end{itemize}
+
+\textit{All prompts, response logs, and scripts are provided in supplementary materials.}
