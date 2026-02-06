@@ -100,3 +100,4 @@ paper/compiled/*.pdf
 *.tmp
 *.bak
 *.swp
+paper/
