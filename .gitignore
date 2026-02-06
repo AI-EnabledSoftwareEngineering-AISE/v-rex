@@ -1,0 +1,102 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# Data and models
+*.pkl
+*.h5
+*.ckpt
+*.pt
+*.pth
+data/
+models/
+checkpoints/
+
+# Logs
+*.log
+logs/
+
+# Environment
+.env
+.env.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# LaTeX intermediate files
+*.aux
+*.log
+*.bbl
+*.blg
+*.out
+*.toc
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.nav
+*.snm
+*.vrb
+*.run.xml
+*.bcf
+*.figlist
+*.makefile
+*.auxlock
+*.pyg
+_minted-*/
+
+# Large directories (exclude from git but keep locally)
+xformers/
+OpenPAR/
+
+# Paper compiled (keep source, exclude compiled)
+paper/compiled/*.pdf
+!paper/compiled/.gitkeep
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
